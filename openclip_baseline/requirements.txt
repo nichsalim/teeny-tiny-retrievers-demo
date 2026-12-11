@@ -1,0 +1,9 @@
+torch
+open_clip_torch
+numpy
+Pillow
+tqdm
+streamlit
+fastapi
+uvicorn
+python-multipart

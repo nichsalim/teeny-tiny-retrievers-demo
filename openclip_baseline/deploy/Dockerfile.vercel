@@ -1,0 +1,26 @@
+FROM python:3.12-slim-bookworm
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-api.txt .
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+    && pip install --no-cache-dir -r requirements-api.txt \
+    && pip install --no-cache-dir --no-deps open_clip_torch
+
+ENV HF_HOME=/opt/hf \
+    TORCH_HOME=/opt/torch \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
+
+RUN python -c "import open_clip; open_clip.create_model_and_transforms('ViT-B-32', pretrained='laion2b_s34b_b79k')"
+
+COPY src ./src
+COPY api ./api
+COPY artifacts/embeddings.npy artifacts/image_paths.json artifacts/index_meta.json ./artifacts/
+
+EXPOSE 80
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-80}"]

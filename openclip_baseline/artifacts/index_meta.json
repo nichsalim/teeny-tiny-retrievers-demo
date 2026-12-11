@@ -1,0 +1,9 @@
+{
+  "count": 5000,
+  "dim": 512,
+  "seconds": 442.75,
+  "bytes": 10240128,
+  "model": "ViT-B-32",
+  "pretrained": "laion2b_s34b_b79k",
+  "device": "cpu"
+}

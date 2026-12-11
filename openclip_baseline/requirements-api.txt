@@ -1,0 +1,11 @@
+ftfy
+regex
+tqdm
+huggingface_hub
+safetensors
+timm
+numpy
+Pillow
+fastapi
+uvicorn
+python-multipart

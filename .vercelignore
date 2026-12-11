@@ -1,0 +1,6 @@
+openclip_baseline/
+tests/
+scripts/
+web/node_modules/
+web/dist/
+*.ipynb
