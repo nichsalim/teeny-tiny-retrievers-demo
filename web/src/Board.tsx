@@ -27,7 +27,6 @@ function useAspects(ids: string[]) {
 type BoardProps = {
   ids: string[]
   center: boolean
-  scores?: Record<string, number>
   selected?: Set<string>
   onOpen: (id: string) => void
   onSave?: (id: string) => void
@@ -36,7 +35,7 @@ type BoardProps = {
   emptyLabel?: string
 }
 
-export default function Board({ ids, center, scores, selected, onOpen, onSave, onToggleSelect, onRemove, emptyLabel }: BoardProps) {
+export default function Board({ ids, center, selected, onOpen, onSave, onToggleSelect, onRemove, emptyLabel }: BoardProps) {
   const frameRef = useRef<HTMLDivElement>(null)
   const clickRef = useRef(0)
   const [width, setWidth] = useState(0)
@@ -83,7 +82,6 @@ export default function Board({ ids, center, scores, selected, onOpen, onSave, o
                 >
                   <img src={imageUrl(item.id)} alt="" />
                 </button>
-                {scores && scores[item.id] !== undefined ? <span className="tile-score">{scores[item.id].toFixed(3)}</span> : null}
                 {onToggleSelect ? (
                   <button
                     className={selected?.has(item.id) ? "mark on" : "mark"}

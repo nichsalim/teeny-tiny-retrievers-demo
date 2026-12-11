@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import {
   fetchConfig,
@@ -10,33 +10,23 @@ import {
   savePhotos,
   searchExample,
   searchPhotos,
-  writeSelection,
   type Config,
-  type ExampleSearch,
   type Item,
   type Selection,
-  type UploadSearch,
 } from "./api.js"
 import Board from "./Board.js"
-import Compare from "./Compare.js"
 import Examples from "./Examples.js"
-import ModelBar from "./ModelBar.js"
 import QueryPanel, { type QueryPhoto } from "./QueryPanel.js"
 import { downloadSheet } from "./sheet.js"
 
-type LastSearch =
-  | { kind: "upload"; search: UploadSearch; selection: Selection }
-  | { kind: "example"; search: ExampleSearch; selection: Selection }
-
 type Panel = "none" | "query" | "examples"
 
-function defaultSelection(config: Config): Selection {
+// The demo runs one model: the first student that is deployed live (the ViT-Base distilled from MAE).
+function studentSelection(config: Config): Selection {
   const saved = readSelection()
+  const live = Object.entries(config.students).filter(([, student]) => student.live)
+  const [teacher, size] = (live[0]?.[0] ?? Object.keys(config.students)[0]).split("_")
   const dataset = saved.dataset && config.datasets[saved.dataset] ? saved.dataset : Object.keys(config.datasets)[0]
-  const teacher = saved.teacher && config.teachers[saved.teacher] ? saved.teacher : Object.keys(config.teachers)[0]
-  const sizes = Object.keys(config.sizes).filter((size) => config.students[`${teacher}_${size}`])
-  const live = sizes.filter((size) => config.students[`${teacher}_${size}`].live)
-  const size = saved.size && sizes.includes(saved.size) ? saved.size : live[0] || sizes[0]
   return { dataset, teacher, size }
 }
 
@@ -46,8 +36,7 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>("none")
   const [examples, setExamples] = useState<Item[]>([])
   const [exampleSeed, setExampleSeed] = useState(0)
-  const [lastSearch, setLastSearch] = useState<LastSearch | null>(null)
-  const [compareOpen, setCompareOpen] = useState(false)
+  const [names, setNames] = useState<Record<string, string>>({})
   const [queries, setQueries] = useState<QueryPhoto[]>([])
   const [results, setResults] = useState<string[]>([])
   const [saved, setSaved] = useState<string[]>([])
@@ -70,7 +59,7 @@ export default function App() {
     fetchConfig()
       .then((loaded) => {
         setConfig(loaded)
-        setSelection(defaultSelection(loaded))
+        setSelection(studentSelection(loaded))
       })
       .catch((reason: Error) => setError(`The search server is not answering: ${reason.message}`))
   }, [])
@@ -94,29 +83,6 @@ export default function App() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [lightbox])
-
-  // Labels follow the search on screen, not the buttons, so they never describe a model that has not run yet.
-  const shown = lastSearch?.selection ?? selection
-  const labels = useMemo(() => {
-    if (!config || !shown) return { teacher: "", student: "" }
-    const teacher = config.teachers[shown.teacher]?.title ?? shown.teacher
-    const size = config.sizes[shown.size]?.title ?? shown.size
-    return { teacher: `${teacher} ViT-Base, frozen`, student: `${size} distilled from ${teacher}` }
-  }, [config, shown])
-
-  const resultInfo = useMemo(() => {
-    const map: Record<string, Item> = {}
-    if (lastSearch) lastSearch.search.student.results.forEach((item) => (map[item.id] = item))
-    return map
-  }, [lastSearch])
-
-  const scores = useMemo(() => {
-    const map: Record<string, number> = {}
-    Object.values(resultInfo).forEach((item) => {
-      if (item.score !== undefined) map[item.id] = item.score
-    })
-    return map
-  }, [resultInfo])
 
   const togglePanel = useCallback(
     (which: Panel) => {
@@ -149,29 +115,27 @@ export default function App() {
     setError("")
   }
 
-  function showResults(ids: string[]) {
-    setResults(ids)
+  function showResults(items: Item[]) {
+    setNames((current) => {
+      const next = { ...current }
+      items.forEach((item) => (next[item.id] = item.name))
+      return next
+    })
+    setResults(items.map((item) => item.id))
     setSelected(new Set())
     setView("results")
     setPeek(false)
     setLightbox(null)
+    setPanel("none")
   }
 
-  async function retrieve(current: Selection | null = selection) {
-    if (!config || !current || queries.length === 0 || busy) return
-    const student = config.students[`${current.teacher}_${current.size}`]
-    if (!student?.live) {
-      setError("This student size only works with the examples. Choose Tiny or Small to search your own photos.")
-      return
-    }
+  async function retrieve() {
+    if (!selection || queries.length === 0 || busy) return
     setBusy(true)
     setError("")
     try {
-      const search = await searchPhotos(queries.map((query) => query.file), current)
-      setLastSearch({ kind: "upload", search, selection: current })
-      setCompareOpen(false)
-      showResults(search.student.results.map((item) => item.id))
-      setPanel("none")
+      const search = await searchPhotos(queries.map((query) => query.file), selection)
+      showResults(search.student.results)
     } catch (reason) {
       setError(`Search failed: ${(reason as Error).message} Your photos are still in Query.`)
     } finally {
@@ -179,38 +143,17 @@ export default function App() {
     }
   }
 
-  async function runExample(item: Item, current: Selection | null = selection) {
-    if (!current || busy) return
+  async function runExample(item: Item) {
+    if (!selection || busy) return
     setBusy(true)
     setError("")
     try {
-      const search = await searchExample(item.index, current)
-      setLastSearch({ kind: "example", search, selection: current })
-      showResults(search.student.results.map((result) => result.id))
-      setPanel("none")
-      setCompareOpen(true)
+      const search = await searchExample(item.index, selection)
+      showResults(search.student.results)
     } catch (reason) {
       setError(`Search failed: ${(reason as Error).message}`)
     } finally {
       setBusy(false)
-    }
-  }
-
-  function changeSelection(next: Selection) {
-    if (!config) return
-    const sizes = Object.keys(config.sizes).filter((size) => config.students[`${next.teacher}_${size}`])
-    const fixed = sizes.includes(next.size) ? next : { ...next, size: sizes[0] }
-    setSelection(fixed)
-    writeSelection(fixed)
-    if (!lastSearch) return
-    if (lastSearch.kind === "example" && fixed.dataset === lastSearch.selection.dataset) {
-      void runExample(lastSearch.search.query, fixed)
-    } else if (lastSearch.kind === "upload" && queries.length > 0) {
-      void retrieve(fixed)
-    } else {
-      setLastSearch(null)
-      setCompareOpen(false)
-      showResults([])
     }
   }
 
@@ -274,15 +217,14 @@ export default function App() {
 
   const showingSaved = view === "saved"
   const lightboxIsResult = lightbox !== null && results.includes(lightbox)
-  const lightboxInfo = lightbox ? resultInfo[lightbox] : undefined
-  const showIntro = !showingSaved && results.length === 0 && !busy
+  const lightboxName = lightbox ? names[lightbox] : undefined
+  const showIntro = !showingSaved && results.length === 0 && !busy && panel === "none"
+  const ready = Boolean(config && selection)
 
   return (
     <main className="app">
       {config?.placeholder ? (
-        <p className="banner">
-          Placeholder models: drawn shapes and random weights, not the trained students yet.
-        </p>
+        <p className="banner">Placeholder model: drawn shapes and random weights, not the trained student yet.</p>
       ) : null}
 
       {showingSaved ? (
@@ -291,7 +233,6 @@ export default function App() {
         <Board
           ids={results}
           center
-          scores={scores}
           selected={selected}
           onOpen={setLightbox}
           onSave={(id) => keep([id])}
@@ -302,24 +243,16 @@ export default function App() {
       {showIntro ? (
         <section className="intro">
           <h1>Teeny-tiny product search</h1>
-          <p>
-            Show it a photo and a small ViT student finds the most similar products. The student was trained only to copy the
-            embeddings of a frozen foundation model, its teacher.
-          </p>
+          <p>Show it a product photo and a small distilled model fills the board with the most similar products.</p>
           <div className="intro-actions">
-            <button type="button" className="solid" onClick={() => togglePanel("examples")} disabled={!config}>
+            <button type="button" className="solid" onClick={() => togglePanel("examples")} disabled={!ready}>
               Try an example
             </button>
-            <button type="button" onClick={() => togglePanel("query")} disabled={!config}>
+            <button type="button" onClick={() => togglePanel("query")} disabled={!ready}>
               Upload photos
             </button>
           </div>
-          <p className="intro-note">Examples come with labels, so you can compare the student with its teacher.</p>
         </section>
-      ) : null}
-
-      {config && selection ? (
-        <ModelBar config={config} selection={selection} onChange={changeSelection} disabled={busy} />
       ) : null}
 
       <div className="chrome">
@@ -363,44 +296,6 @@ export default function App() {
           Saved
         </button>
       </div>
-
-      {lastSearch && !showingSaved ? (
-        <div className="status" role="status">
-          {lastSearch.kind === "upload" ? (
-            <span>
-              {labels.student} searched {lastSearch.search.photos === 1 ? "1 photo" : `${lastSearch.search.photos} photos`}. Encoding
-              took {lastSearch.search.timing_ms.inference.toFixed(0)} ms, ranking {lastSearch.search.timing_ms.search.toFixed(1)} ms.
-            </span>
-          ) : (
-            <>
-              <span>
-                {labels.student}:{" "}
-                {lastSearch.search.student.first_hit_rank
-                  ? `first match at rank ${lastSearch.search.student.first_hit_rank}`
-                  : "no match in the top 40"}
-                .
-              </span>
-              <button type="button" aria-pressed={compareOpen} onClick={() => setCompareOpen((open) => !open)}>
-                Teacher vs student
-              </button>
-            </>
-          )}
-        </div>
-      ) : null}
-
-      {compareOpen && lastSearch?.kind === "example" && !showingSaved ? (
-        <Compare
-          search={lastSearch.search}
-          teacherLabel={labels.teacher}
-          studentLabel={labels.student}
-          teacherRecall={config?.metrics[lastSearch.selection.dataset]?.[`teacher:${lastSearch.selection.teacher}`]}
-          studentRecall={
-            config?.metrics[lastSearch.selection.dataset]?.[`student:${lastSearch.selection.teacher}_${lastSearch.selection.size}`]
-          }
-          onOpen={setLightbox}
-          onClose={() => setCompareOpen(false)}
-        />
-      ) : null}
 
       {peek && !larger && !showingSaved ? (
         <section className="panel" aria-label="Saved photos">
@@ -460,11 +355,10 @@ export default function App() {
         />
       ) : null}
 
-      {panel === "examples" && config && selection ? (
+      {panel === "examples" ? (
         <Examples
           items={examples}
           busy={busy}
-          galleryName={config.datasets[selection.dataset]?.short ?? selection.dataset}
           onPick={(item) => void runExample(item)}
           onShuffle={() => setExampleSeed((seed) => seed + 1)}
         />
@@ -480,13 +374,8 @@ export default function App() {
               setZoom(Math.min(4, Math.max(1, next)))
             }}
           >
-            <img src={imageUrl(lightbox)} alt={lightboxInfo?.name ?? ""} style={{ transform: `scale(${zoom})` }} />
-            {lightboxInfo ? (
-              <figcaption>
-                {lightboxInfo.name}
-                {lightboxInfo.score !== undefined ? `, similarity ${lightboxInfo.score.toFixed(3)}` : ""}
-              </figcaption>
-            ) : null}
+            <img src={imageUrl(lightbox)} alt={lightboxName ?? ""} style={{ transform: `scale(${zoom})` }} />
+            {lightboxName ? <figcaption>{lightboxName}</figcaption> : null}
             {lightboxIsResult && !showingSaved ? (
               <button
                 className={selected.has(lightbox) ? "mark on" : "mark"}

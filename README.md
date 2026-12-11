@@ -6,16 +6,16 @@ The students come from the report *Teeny-Tiny Image Retrievers from Vision Found
 
 ## What the app shows
 
+The app is a plain photo board, like Pinterest: no scores, no model settings, one model.
+
 | Feature | Where | Notes |
 | --- | --- | --- |
-| Search with your own photos | **Query** | Up to 6 photos, fused into one query (mean of the normalized embeddings). Runs the student live with ONNX Runtime on CPU. |
-| Labelled examples | **Examples** | Photos from the test split of the chosen gallery. Because their labels are known, hits and misses can be marked. |
-| Teacher vs student | **Teacher vs student**, after an example | Top 10 of the frozen teacher and of the student for the same query, green frame for the same product or class, red for a different one. |
-| Model choice | top left | Gallery (Products = SOP, Birds = CUB-200-2011, Cars = Stanford Cars), teacher, student size. Birds and Cars were never used in training, so they show zero-shot transfer. |
-| Similarity scores and timing | board and status bar | Cosine similarity on every photo; encode and ranking time for uploads. |
-| Save, One picture | **Saved** | Unchanged from the first version: keep photos and download them as one sheet. |
+| Search with your own photos | **Query** | Up to 6 photos, fused into one query (mean of the normalized embeddings). The student runs live with ONNX Runtime on CPU. |
+| Examples | **Examples** | Photos from the SOP test split, for trying the app without uploading anything. |
+| Board of results | middle | The 40 most similar gallery photos, the best match in the middle. Click a photo to see it larger with its product name. |
+| Save, One picture | **Saved** | Keep photos and download them as one sheet. |
 
-Teacher results exist only for the examples, because the teachers are not deployed (their embeddings for the gallery are precomputed). Uploads use the student alone.
+The teacher is not shown in the app. Its embeddings are still deployed so the API can compare teacher and student on the examples (`POST /api/search/gallery` returns both); the numbers are in the table below.
 
 ## Results in this app
 

@@ -3,18 +3,14 @@ import { imageUrl, type Item } from "./api.js"
 type ExamplesProps = {
   items: Item[]
   busy: boolean
-  galleryName: string
   onPick: (item: Item) => void
   onShuffle: () => void
 }
 
-export default function Examples({ items, busy, galleryName, onPick, onShuffle }: ExamplesProps) {
+export default function Examples({ items, busy, onPick, onShuffle }: ExamplesProps) {
   return (
     <section className="panel" aria-label="Example photos">
-      <p className="panel-note">
-        Pick a photo from the {galleryName.toLowerCase()} gallery. Its label is known, so the teacher and the student can be checked
-        side by side.
-      </p>
+      <p className="panel-note">Pick a product photo to search with.</p>
       <div className="example-grid">
         {items.map((item) => (
           <button
